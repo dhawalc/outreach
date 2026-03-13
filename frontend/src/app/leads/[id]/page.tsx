@@ -2,7 +2,17 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { api, Lead, AIScore, AIMessage, Activity } from "@/lib/api";
+import {
+  api,
+  Lead,
+  AIScore,
+  AIMessage,
+  Activity,
+  EmailTemplate,
+  EmailSequence,
+  SequenceEnrollment,
+  EmailLogEntry,
+} from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,6 +20,22 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+  DialogClose,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { toast } from "sonner";
 import {
   ArrowLeft,
@@ -31,6 +57,16 @@ import {
   MessageSquare,
   PhoneCall,
   CalendarDays,
+  Send,
+  Play,
+  Pause,
+  Clock,
+  ListOrdered,
+  CheckCircle2,
+  Eye,
+  MousePointerClick,
+  Reply,
+  AlertCircle,
 } from "lucide-react";
 
 const ACTIVITY_TYPE_CONFIG: Record<
@@ -95,6 +131,23 @@ export default function LeadDetailPage() {
   // Editable AI message
   const [editableMessage, setEditableMessage] = useState("");
 
+  // Email outreach state
+  const [sendDialogOpen, setSendDialogOpen] = useState(false);
+  const [enrollDialogOpen, setEnrollDialogOpen] = useState(false);
+  const [emailSubject, setEmailSubject] = useState("");
+  const [emailBody, setEmailBody] = useState("");
+  const [sendingEmail, setSendingEmail] = useState(false);
+  const [templates, setTemplates] = useState<EmailTemplate[]>([]);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<number | null>(null);
+  const [sequences, setSequences] = useState<EmailSequence[]>([]);
+  const [selectedSequenceId, setSelectedSequenceId] = useState<number | null>(null);
+  const [enrolling, setEnrolling] = useState(false);
+  const [enrollments, setEnrollments] = useState<SequenceEnrollment[]>([]);
+  const [enrollmentsLoading, setEnrollmentsLoading] = useState(false);
+  const [emailHistory, setEmailHistory] = useState<EmailLogEntry[]>([]);
+  const [emailHistoryLoading, setEmailHistoryLoading] = useState(false);
+  const [togglingEnrollment, setTogglingEnrollment] = useState<number | null>(null);
+
   const fetchLead = useCallback(async () => {
     if (!leadId) return;
     try {
@@ -120,10 +173,38 @@ export default function LeadDetailPage() {
     }
   }, [leadId]);
 
+  const fetchEnrollments = useCallback(async () => {
+    if (!leadId) return;
+    setEnrollmentsLoading(true);
+    try {
+      const data = await api.getEnrollments({ lead_id: leadId });
+      setEnrollments(data);
+    } catch {
+      // Enrollments may not exist yet
+    } finally {
+      setEnrollmentsLoading(false);
+    }
+  }, [leadId]);
+
+  const fetchEmailHistory = useCallback(async () => {
+    if (!leadId) return;
+    setEmailHistoryLoading(true);
+    try {
+      const data = await api.getEmailHistory({ lead_id: leadId, page_size: 10 });
+      setEmailHistory(data.items || data || []);
+    } catch {
+      // History may not exist yet
+    } finally {
+      setEmailHistoryLoading(false);
+    }
+  }, [leadId]);
+
   useEffect(() => {
     fetchLead();
     fetchActivities();
-  }, [fetchLead, fetchActivities]);
+    fetchEnrollments();
+    fetchEmailHistory();
+  }, [fetchLead, fetchActivities, fetchEnrollments, fetchEmailHistory]);
 
   // Sync editable message when AI message changes
   useEffect(() => {
@@ -237,6 +318,114 @@ export default function LeadDetailPage() {
       toast.error("Failed to add activity");
     } finally {
       setAddingActivity(false);
+    }
+  };
+
+  const handleOpenSendDialog = async () => {
+    setEmailSubject("");
+    setEmailBody("");
+    setSelectedTemplateId(null);
+    setSendDialogOpen(true);
+    try {
+      const t = await api.getTemplates();
+      setTemplates(t);
+    } catch {
+      // Templates not available
+    }
+  };
+
+  const handleTemplateSelect = (templateId: number) => {
+    setSelectedTemplateId(templateId);
+    const tmpl = templates.find((t) => t.id === templateId);
+    if (tmpl && lead) {
+      const firstName = lead.first_name || "";
+      const companyName = lead.company_name || "";
+      const renderVars = (text: string) =>
+        text
+          .replace(/\{\{first_name\}\}/gi, firstName)
+          .replace(/\{\{last_name\}\}/gi, lead.last_name || "")
+          .replace(/\{\{company_name\}\}/gi, companyName)
+          .replace(/\{\{full_name\}\}/gi, `${firstName} ${lead.last_name || ""}`.trim())
+          .replace(/\{\{title\}\}/gi, lead.title || "");
+      setEmailSubject(renderVars(tmpl.subject));
+      setEmailBody(renderVars(tmpl.body_html));
+    }
+  };
+
+  const handleSendEmail = async () => {
+    if (!emailSubject.trim() || !emailBody.trim()) {
+      toast.error("Subject and body are required");
+      return;
+    }
+    setSendingEmail(true);
+    try {
+      const result = await api.sendEmail({
+        lead_id: leadId,
+        subject: emailSubject.trim(),
+        body_html: emailBody.trim(),
+      });
+      if (result.success) {
+        toast.success("Email sent successfully");
+        setSendDialogOpen(false);
+        fetchEmailHistory();
+      } else {
+        toast.error(result.error || "Failed to send email");
+      }
+    } catch {
+      toast.error("Failed to send email");
+    } finally {
+      setSendingEmail(false);
+    }
+  };
+
+  const handleOpenEnrollDialog = async () => {
+    setSelectedSequenceId(null);
+    setEnrollDialogOpen(true);
+    try {
+      const s = await api.getSequences();
+      setSequences(s);
+    } catch {
+      // Sequences not available
+    }
+  };
+
+  const handleEnroll = async () => {
+    if (!selectedSequenceId) {
+      toast.error("Please select a sequence");
+      return;
+    }
+    setEnrolling(true);
+    try {
+      const result = await api.enrollLeads(selectedSequenceId, [leadId]);
+      if (result.enrolled > 0) {
+        toast.success("Enrolled in sequence");
+      } else {
+        toast.info("Lead was skipped (may already be enrolled)");
+      }
+      setEnrollDialogOpen(false);
+      fetchEnrollments();
+    } catch {
+      toast.error("Failed to enroll in sequence");
+    } finally {
+      setEnrolling(false);
+    }
+  };
+
+  const handleToggleEnrollment = async (enrollment: SequenceEnrollment) => {
+    setTogglingEnrollment(enrollment.id);
+    try {
+      if (enrollment.status === "active") {
+        await api.pauseEnrollment(enrollment.id);
+        toast.success("Enrollment paused");
+      } else if (enrollment.status === "paused") {
+        await api.resumeEnrollment(enrollment.id);
+        toast.success("Enrollment resumed");
+      }
+      fetchEnrollments();
+    } catch {
+      toast.error("Failed to update enrollment");
+    } finally {
+      setTogglingEnrollment(null);
     }
   };
 
@@ -584,6 +773,313 @@ export default function LeadDetailPage() {
               )}
             </CardContent>
           </Card>
+
+          {/* Email Outreach */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm flex items-center gap-2">
+                <Mail className="h-4 w-4" /> Email Outreach
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {!lead.email ? (
+                <div className="flex items-center gap-2 text-sm text-muted-foreground p-3 rounded-lg border border-dashed border-border">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  No email address available. Add an email to enable outreach.
+                </div>
+              ) : (
+                <>
+                  {/* Action Buttons */}
+                  <div className="flex items-center gap-2">
+                    <Button size="sm" onClick={handleOpenSendDialog}>
+                      <Send className="h-4 w-4 mr-1" />
+                      Send Email
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={handleOpenEnrollDialog}>
+                      <ListOrdered className="h-4 w-4 mr-1" />
+                      Enroll in Sequence
+                    </Button>
+                  </div>
+
+                  {/* Active Enrollments */}
+                  {enrollmentsLoading ? (
+                    <div className="flex items-center justify-center py-3">
+                      <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                    </div>
+                  ) : enrollments.length > 0 ? (
+                    <div className="space-y-2">
+                      <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                        Active Enrollments
+                      </p>
+                      {enrollments.map((enrollment) => (
+                        <div
+                          key={enrollment.id}
+                          className="flex items-center justify-between p-2.5 rounded-lg border border-border text-sm"
+                        >
+                          <div className="flex-1 min-w-0">
+                            <p className="font-medium truncate">
+                              {enrollment.sequence_name || `Sequence #${enrollment.sequence_id}`}
+                            </p>
+                            <div className="flex items-center gap-2 mt-0.5">
+                              <Badge
+                                variant="secondary"
+                                className={`text-xs ${
+                                  enrollment.status === "active"
+                                    ? "bg-green-500/10 text-green-400"
+                                    : enrollment.status === "paused"
+                                    ? "bg-yellow-500/10 text-yellow-400"
+                                    : enrollment.status === "completed"
+                                    ? "bg-blue-500/10 text-blue-400"
+                                    : "bg-zinc-500/10 text-zinc-400"
+                                }`}
+                              >
+                                {enrollment.status}
+                              </Badge>
+                              <span className="text-xs text-muted-foreground">
+                                Step {enrollment.current_step}
+                              </span>
+                              {enrollment.next_send_at && (
+                                <span className="text-xs text-muted-foreground flex items-center gap-0.5">
+                                  <Clock className="h-3 w-3" />
+                                  {new Date(enrollment.next_send_at).toLocaleDateString("en-US", {
+                                    month: "short",
+                                    day: "numeric",
+                                    hour: "numeric",
+                                    minute: "2-digit",
+                                  })}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          {(enrollment.status === "active" || enrollment.status === "paused") && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={togglingEnrollment === enrollment.id}
+                              onClick={() => handleToggleEnrollment(enrollment)}
+                            >
+                              {togglingEnrollment === enrollment.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : enrollment.status === "active" ? (
+                                <Pause className="h-3.5 w-3.5" />
+                              ) : (
+                                <Play className="h-3.5 w-3.5" />
+                              )}
+                            </Button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  {/* Email History */}
+                  {emailHistoryLoading ? (
+                    <div className="flex items-center justify-center py-3">
+                      <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                    </div>
+                  ) : emailHistory.length > 0 ? (
+                    <div className="space-y-2">
+                      <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                        Email History
+                      </p>
+                      {emailHistory.map((entry) => {
+                        const statusConfig: Record<string, { color: string; icon: typeof CheckCircle2 }> = {
+                          sent: { color: "bg-blue-500/10 text-blue-400", icon: CheckCircle2 },
+                          delivered: { color: "bg-green-500/10 text-green-400", icon: CheckCircle2 },
+                          opened: { color: "bg-purple-500/10 text-purple-400", icon: Eye },
+                          clicked: { color: "bg-cyan-500/10 text-cyan-400", icon: MousePointerClick },
+                          replied: { color: "bg-emerald-500/10 text-emerald-400", icon: Reply },
+                          bounced: { color: "bg-red-500/10 text-red-400", icon: AlertCircle },
+                          failed: { color: "bg-red-500/10 text-red-400", icon: AlertCircle },
+                          queued: { color: "bg-zinc-500/10 text-zinc-400", icon: Clock },
+                        };
+                        const cfg = statusConfig[entry.status] || statusConfig.queued;
+                        const StatusIcon = cfg.icon;
+                        return (
+                          <div
+                            key={entry.id}
+                            className="flex items-center gap-3 p-2.5 rounded-lg border border-border text-sm"
+                          >
+                            <div className={`p-1.5 rounded-md ${cfg.color}`}>
+                              <StatusIcon className="h-3.5 w-3.5" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <p className="font-medium truncate">{entry.subject}</p>
+                              <div className="flex items-center gap-2 mt-0.5 text-xs text-muted-foreground">
+                                <Badge variant="secondary" className={`text-xs ${cfg.color}`}>
+                                  {entry.status}
+                                </Badge>
+                                {entry.sent_at && (
+                                  <span>
+                                    {new Date(entry.sent_at).toLocaleDateString("en-US", {
+                                      month: "short",
+                                      day: "numeric",
+                                      hour: "numeric",
+                                      minute: "2-digit",
+                                    })}
+                                  </span>
+                                )}
+                                {entry.opened_at && (
+                                  <span className="flex items-center gap-0.5 text-purple-400">
+                                    <Eye className="h-3 w-3" /> Opened
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Send Email Dialog */}
+          <Dialog open={sendDialogOpen} onOpenChange={setSendDialogOpen}>
+            <DialogContent className="sm:max-w-lg">
+              <DialogHeader>
+                <DialogTitle>Send Email</DialogTitle>
+                <DialogDescription>
+                  Compose and send an email to {lead.first_name} {lead.last_name}
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs">To</Label>
+                  <Input value={lead.email || ""} readOnly className="bg-muted/50 text-muted-foreground" />
+                </div>
+                {templates.length > 0 && (
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Use Template</Label>
+                    <Select
+                      value={selectedTemplateId ?? undefined}
+                      onValueChange={(val) => handleTemplateSelect(val as number)}
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder="Choose a template..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {templates.map((tmpl) => (
+                          <SelectItem key={tmpl.id} value={tmpl.id}>
+                            {tmpl.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Subject</Label>
+                  <Input
+                    placeholder="Email subject"
+                    value={emailSubject}
+                    onChange={(e) => setEmailSubject(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Body</Label>
+                  <Textarea
+                    placeholder="Write your email..."
+                    value={emailBody}
+                    onChange={(e) => setEmailBody(e.target.value)}
+                    className="min-h-[200px] text-sm"
+                    rows={8}
+                  />
+                </div>
+              </div>
+              <DialogFooter>
+                <DialogClose render={<Button variant="outline" size="sm" />}>
+                  Cancel
+                </DialogClose>
+                <Button
+                  size="sm"
+                  onClick={handleSendEmail}
+                  disabled={sendingEmail || !emailSubject.trim() || !emailBody.trim()}
+                >
+                  {sendingEmail ? (
+                    <Loader2 className="h-4 w-4 animate-spin mr-1" />
+                  ) : (
+                    <Send className="h-4 w-4 mr-1" />
+                  )}
+                  Send
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+
+          {/* Enroll in Sequence Dialog */}
+          <Dialog open={enrollDialogOpen} onOpenChange={setEnrollDialogOpen}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Enroll in Sequence</DialogTitle>
+                <DialogDescription>
+                  Add {lead.first_name} to an automated email sequence.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Select Sequence</Label>
+                  <Select
+                    value={selectedSequenceId ?? undefined}
+                    onValueChange={(val) => setSelectedSequenceId(val as number)}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="Choose a sequence..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {sequences
+                        .filter((s) => s.status === "active")
+                        .map((seq) => (
+                          <SelectItem key={seq.id} value={seq.id}>
+                            {seq.name}
+                            {seq.steps?.length ? ` (${seq.steps.length} steps)` : ""}
+                          </SelectItem>
+                        ))}
+                      {sequences.filter((s) => s.status === "active").length === 0 && (
+                        <div className="px-2 py-3 text-sm text-muted-foreground text-center">
+                          No active sequences available
+                        </div>
+                      )}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {selectedSequenceId && (() => {
+                  const seq = sequences.find((s) => s.id === selectedSequenceId);
+                  if (!seq) return null;
+                  return (
+                    <div className="p-2.5 rounded-lg bg-muted/50 text-sm space-y-1">
+                      {seq.description && (
+                        <p className="text-muted-foreground">{seq.description}</p>
+                      )}
+                      <p className="text-xs text-muted-foreground">
+                        {seq.steps?.length || 0} steps &middot;{" "}
+                        {seq.enrollment_count ?? 0} enrolled
+                      </p>
+                    </div>
+                  );
+                })()}
+              </div>
+              <DialogFooter>
+                <DialogClose render={<Button variant="outline" size="sm" />}>
+                  Cancel
+                </DialogClose>
+                <Button
+                  size="sm"
+                  onClick={handleEnroll}
+                  disabled={enrolling || !selectedSequenceId}
+                >
+                  {enrolling ? (
+                    <Loader2 className="h-4 w-4 animate-spin mr-1" />
+                  ) : (
+                    <ListOrdered className="h-4 w-4 mr-1" />
+                  )}
+                  Enroll
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
 
           {/* Similar Leads */}
           <Card>

@@ -11,6 +11,11 @@ import {
   Zap,
   Search,
   Plus,
+  Mail,
+  FileText,
+  BarChart3,
+  GitBranch,
+  Settings,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { api, type Stats } from "@/lib/api";
@@ -22,6 +27,14 @@ const navItems = [
   { href: "/pipeline", label: "Pipeline", icon: Columns3 },
   { href: "/companies", label: "Companies", icon: Building2 },
   { href: "/search", label: "AI Search", icon: Search },
+];
+
+const outreachNavItems = [
+  { href: "/sequences", label: "Sequences", icon: Mail },
+  { href: "/templates", label: "Templates", icon: FileText },
+  { href: "/campaigns", label: "Campaigns", icon: BarChart3 },
+  { href: "/workflows", label: "Workflows", icon: GitBranch },
+  { href: "/settings", label: "Settings", icon: Settings },
 ];
 
 export function Sidebar() {
@@ -54,6 +67,27 @@ export function Sidebar() {
       </div>
       <nav className="flex-1 p-2 space-y-0.5">
         {navItems.map((item) => {
+          const active = pathname === item.href;
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={cn(
+                "flex items-center gap-2.5 px-3 py-2 rounded-md text-sm transition-colors",
+                active
+                  ? "bg-accent text-accent-foreground font-medium"
+                  : "text-muted-foreground hover:text-foreground hover:bg-accent/50"
+              )}
+            >
+              <item.icon className="h-4 w-4" />
+              {item.label}
+            </Link>
+          );
+        })}
+        <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60">
+          Outreach
+        </div>
+        {outreachNavItems.map((item) => {
           const active = pathname === item.href;
           return (
             <Link

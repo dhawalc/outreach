@@ -14,8 +14,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, case, update, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from database import get_db, engine, Base, create_tables
+from database import get_db, engine, Base, create_tables, AsyncSessionLocal
 from models import Lead, Company, Deal, Stage, Activity
+from email_routes import router as email_router, settings_router
+from workflow_routes import router as workflow_router
+from email_models import EmailSettings
+from email_service import email_service
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -41,7 +45,10 @@ STARTUP_INDEXES = {
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # -- startup --
-    # Create any new tables (e.g. crm_activity) without touching existing ones
+    # Import email models to register them with Base
+    import email_models  # noqa - registers models with Base.metadata
+
+    # Create any new tables (e.g. crm_activity, email_template, email_sequence, etc.)
     await create_tables()
 
     # Create indexes if they don't exist
@@ -52,6 +59,32 @@ async def lifespan(app: FastAPI):
                 await conn.execute(
                     text(f"CREATE INDEX IF NOT EXISTS {idx_name} ON {table} ({col})")
                 )
+
+        # Indexes for email/workflow tables
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_email_log_lead_id ON email_log (lead_id)"))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_email_log_tracking_id ON email_log (tracking_id)"))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_enrollment_lead_id ON sequence_enrollment (lead_id)"))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_enrollment_sequence_id ON sequence_enrollment (sequence_id)"))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_enrollment_next_send ON sequence_enrollment (next_send_at)"))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_step_sequence_id ON sequence_step (sequence_id)"))
+
+    # Load email settings from DB and configure the email service
+    from sqlalchemy import select as sa_select
+    async with AsyncSessionLocal() as db:
+        result = await db.execute(sa_select(EmailSettings).limit(1))
+        settings = result.scalars().first()
+        if settings and settings.configured:
+            email_service.configure(
+                email_address=settings.email_address,
+                app_password=settings.app_password,
+                display_name=settings.display_name or "",
+                smtp_host=settings.smtp_host or "smtp.gmail.com",
+                smtp_port=settings.smtp_port or 587,
+                daily_limit=settings.daily_send_limit or 50,
+            )
+            logger.info(f"Email service configured for {settings.email_address}")
+        else:
+            logger.info("Email service not configured yet")
 
     # Shared aiohttp session for Ollama calls
     app.state.http_session = aiohttp.ClientSession()
@@ -72,6 +105,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(email_router)
+app.include_router(settings_router)
+app.include_router(workflow_router)
 
 
 # ── Pydantic Schemas ──────────────────────────────────────────────────
