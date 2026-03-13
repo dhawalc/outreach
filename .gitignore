@@ -1,0 +1,19 @@
+# Database (contains PII, 107MB)
+crm.db
+
+# Python
+backend/.venv/
+__pycache__/
+*.pyc
+
+# Node
+frontend/node_modules/
+frontend/.next/
+
+# Environment
+.env
+.env.local
+.env*.local
+
+# OS
+.DS_Store
