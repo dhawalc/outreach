@@ -16,6 +16,7 @@ import {
   BarChart3,
   GitBranch,
   Settings,
+  Activity,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { api, type Stats } from "@/lib/api";
@@ -30,6 +31,7 @@ const navItems = [
 ];
 
 const outreachNavItems = [
+  { href: "/scraper", label: "Scraper", icon: Activity },
   { href: "/sequences", label: "Sequences", icon: Mail },
   { href: "/templates", label: "Templates", icon: FileText },
   { href: "/campaigns", label: "Campaigns", icon: BarChart3 },

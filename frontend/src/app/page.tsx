@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { api, Stats } from "@/lib/api";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,6 +14,10 @@ import {
   UserCheck,
   TrendingUp,
   MapPin,
+  Activity,
+  Server,
+  Linkedin,
+  Clock,
 } from "lucide-react";
 import {
   BarChart,
@@ -38,13 +42,33 @@ const COLORS = [
   "hsl(270, 60%, 55%)",
 ];
 
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8600";
+
+interface HealthStatus {
+  container: { running: boolean; status: string; uptime: string | null; restart_count: number };
+  linkedin_session: { valid: boolean; earliest_expiry: string | null };
+  scrape_stats: { last_hour: number; last_24h: number; total: number };
+  ollama: { reachable: boolean };
+}
+
 export default function DashboardPage() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [health, setHealth] = useState<HealthStatus | null>(null);
+
+  const fetchHealth = useCallback(() => {
+    fetch(`${API_BASE}/api/health/openoutreach`)
+      .then((r) => r.ok ? r.json() : null)
+      .then(setHealth)
+      .catch(() => setHealth(null));
+  }, []);
 
   useEffect(() => {
     api.getStats().then((s) => { setStats(s); setLoading(false); }).catch(() => { toast.error("Failed to load dashboard data"); setLoading(false); });
-  }, []);
+    fetchHealth();
+    const interval = setInterval(fetchHealth, 60_000);
+    return () => clearInterval(interval);
+  }, [fetchHealth]);
 
   if (loading) {
     return (
@@ -70,6 +94,54 @@ export default function DashboardPage() {
         <h1 className="text-2xl font-bold">Dashboard</h1>
         <p className="text-muted-foreground text-sm">Overview of your CRM pipeline</p>
       </div>
+
+      {/* Scraper Health Widget */}
+      {health && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium flex items-center gap-2">
+              <Activity className="h-4 w-4" /> Scraper Health
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <div className="flex items-center gap-2">
+                <Server className="h-4 w-4 text-muted-foreground" />
+                <div>
+                  <Badge variant={health.container.running ? "default" : "destructive"} className="text-[10px]">
+                    {health.container.running ? "Running" : "Stopped"}
+                  </Badge>
+                  {health.container.running && (
+                    <p className="text-[10px] text-muted-foreground mt-0.5">{health.container.uptime}</p>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <Linkedin className="h-4 w-4 text-muted-foreground" />
+                <div>
+                  <Badge variant={health.linkedin_session.valid ? "default" : "destructive"} className="text-[10px]">
+                    {health.linkedin_session.valid ? "Valid" : "Expired"}
+                  </Badge>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <Clock className="h-4 w-4 text-muted-foreground" />
+                <div>
+                  <p className="text-sm font-bold tabular-nums">{health.scrape_stats.last_hour}</p>
+                  <p className="text-[10px] text-muted-foreground">leads/hr</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <TrendingUp className="h-4 w-4 text-muted-foreground" />
+                <div>
+                  <p className="text-sm font-bold tabular-nums">{health.scrape_stats.last_24h}</p>
+                  <p className="text-[10px] text-muted-foreground">last 24h</p>
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">

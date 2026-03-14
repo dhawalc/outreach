@@ -1,0 +1,14 @@
+[Unit]
+Description=OpenOutreach Backend (FastAPI on port 8600)
+After=network.target docker.service
+
+[Service]
+Type=simple
+WorkingDirectory=/home/dhawal/openoutreach-ui/backend
+ExecStart=/home/dhawal/openoutreach-ui/backend/.venv/bin/python main.py
+Restart=on-failure
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=default.target

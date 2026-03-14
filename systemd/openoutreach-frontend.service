@@ -1,0 +1,15 @@
+[Unit]
+Description=OpenOutreach Frontend (Next.js on port 4300)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/dhawal/openoutreach-ui/frontend
+ExecStart=/usr/bin/npx next dev -p 4300
+Restart=on-failure
+RestartSec=5
+Environment=NODE_ENV=development
+Environment=NEXT_PUBLIC_API_URL=http://localhost:8600
+
+[Install]
+WantedBy=default.target

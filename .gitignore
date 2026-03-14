@@ -1,8 +1,10 @@
-# Database (contains PII, 107MB)
+# Database (contains PII, 107MB+)
 crm.db
+crm.db.bak.*
 
 # Python
 backend/.venv/
+backend/venv/
 __pycache__/
 *.pyc
 

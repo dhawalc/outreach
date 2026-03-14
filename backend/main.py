@@ -18,6 +18,9 @@ from database import get_db, engine, Base, create_tables, AsyncSessionLocal
 from models import Lead, Company, Deal, Stage, Activity
 from email_routes import router as email_router, settings_router
 from workflow_routes import router as workflow_router
+from scheduler import router as scheduler_router, start_scheduler, stop_scheduler
+from scraper_routes import router as scraper_router
+from health_monitor import router as health_router
 from email_models import EmailSettings
 from email_service import email_service
 
@@ -89,9 +92,13 @@ async def lifespan(app: FastAPI):
     # Shared aiohttp session for Ollama calls
     app.state.http_session = aiohttp.ClientSession()
 
+    # Start background email queue scheduler (every 5 min)
+    start_scheduler()
+
     yield
 
     # -- shutdown --
+    stop_scheduler()
     await app.state.http_session.close()
     await engine.dispose()
 
@@ -109,6 +116,9 @@ app.add_middleware(
 app.include_router(email_router)
 app.include_router(settings_router)
 app.include_router(workflow_router)
+app.include_router(scheduler_router)
+app.include_router(scraper_router)
+app.include_router(health_router)
 
 
 # ── Pydantic Schemas ──────────────────────────────────────────────────
